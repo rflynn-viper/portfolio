@@ -21,7 +21,35 @@ This template suggests one way to tell the story. You may rename, combine, or re
 **Describe and justify a simple course-based baseline regression model. Interpret the result that best establishes the rest of the story, including its direction, magnitude, scale, and uncertainty. Explain one limitation or unresolved pattern that motivates deeper analysis.**
 
 ```{r}
-# Load packages and data, document preparation, and fit the baseline.
+library(tidyverse)
+
+jan_flights <- read_csv("/Users/ryanflynn/Downloads/STAT330_Portfolio_Project_Starter/jan_flights_subset.csv") |>
+  mutate(
+    DAY_OF_WEEK = factor(
+      DAY_OF_WEEK,
+      levels = 1:7,
+      labels = c("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    ),
+    Airline = case_match(
+      OP_UNIQUE_CARRIER,
+      "AA" ~ "American",
+      "AS" ~ "Alaska",
+      "B6" ~ "JetBlue",
+      "DL" ~ "Delta",
+      "F9" ~ "Frontier",
+      "G4" ~ "Allegiant",
+      "MQ" ~ "Envoy",
+      "NK" ~ "Spirit",
+      "OH" ~ "PSA",
+      "OO" ~ "SkyWest",
+      "UA" ~ "United",
+      "WN" ~ "Southwest",
+      "YX" ~ "Republic",
+      .default = OP_UNIQUE_CARRIER
+    )
+  )
+
+head(jan_flights)
 ```
 
 ```{r}
@@ -31,6 +59,82 @@ This template suggests one way to tell the story. You may rename, combine, or re
 ## Going beyond the baseline
 
 **Use two STAT 330 method families. Give each part a descriptive heading that states the question or finding, not an assignment label. Explain why you chose each method, how you checked it, and what it adds to the answer.**
+
+```{r}
+# make Bestsubsets BIC, AIC, also a Ridge and a LASSO
+library(tidyverse)
+library(bestglm)t
+library(glmnet)  
+
+# ---- Prep: predictors + response only, response LAST ----
+model_data <- jan_flights |>
+  mutate(CRS_DEP_TIME = as.numeric(CRS_DEP_TIME)) |>
+  select(DEP_DELAY, TAXI_OUT, TAXI_IN, CRS_DEP_TIME, DISTANCE, ARR_DELAY) |>
+  drop_na() |>
+  as.data.frame()
+
+nrow(model_data) 
+
+# ---- BIC best subset ----
+BIC_fit <- bestglm(model_data, IC = "BIC", method = "exhaustive", TopModels = 1)
+BIC_fit$BestModel
+formula(BIC_fit$BestModel)
+summary(BIC_fit$BestModel)
+
+# ---- AIC best subset ----
+AIC_fit <- bestglm(model_data, IC = "AIC", method = "exhaustive", TopModels = 1)
+AIC_fit$BestModel
+formula(AIC_fit$BestModel)
+summary(AIC_fit$BestModel)
+
+x <- model.matrix(ARR_DELAY ~ ., data = model_data)[, -1]   # drops the intercept column
+y <- model_data$ARR_DELAY
+
+# ---- RIDGE (alpha = 0) ----
+set.seed(123)
+cv_ridge <- cv.glmnet(x, y, alpha = 0)
+
+plot(cv_ridge)
+cv_ridge$lambda.min
+cv_ridge$lambda.1se
+
+coef(cv_ridge, s = "lambda.min")
+coef(cv_ridge, s = "lambda.1se")
+
+# Coefficient path
+plot(cv_ridge$glmnet.fit, xvar = "lambda", label = TRUE)
+
+# ---- LASSO (alpha = 1) ----
+set.seed(123)
+cv_lasso <- cv.glmnet(x, y, alpha = 1)
+
+plot(cv_lasso)
+cv_lasso$lambda.min
+cv_lasso$lambda.1se
+
+coef(cv_lasso, s = "lambda.min")
+coef(cv_lasso, s = "lambda.1se")
+
+# Coefficient path
+plot(cv_lasso$glmnet.fit, xvar = "lambda", label = TRUE)
+
+# ---- Compare cross-validated error ----
+# cvm is the mean CV error (MSE) at each lambda
+cv_results <- tibble(
+  model = c("Ridge (lambda.min)", "Ridge (lambda.1se)",
+            "LASSO (lambda.min)", "LASSO (lambda.1se)"),
+  CV_MSE = c(
+    min(cv_ridge$cvm),
+    cv_ridge$cvm[cv_ridge$lambda == cv_ridge$lambda.1se],
+    min(cv_lasso$cvm),
+    cv_lasso$cvm[cv_lasso$lambda == cv_lasso$lambda.1se]
+  )
+) |>
+  mutate(CV_RMSE = sqrt(CV_MSE))
+
+cv_results
+
+```
 
 ### Replace with a question or finding
 
