@@ -1,36 +1,51 @@
 ---
-title: "Replace with a specific, informative title"
-subtitle: "Replace with one sentence that tells readers why the question matters"
-author: "Replace with all group members' names"
+title: "Will I Miss My Connection?"
+subtitle: "An Analysis of On-Time Reporting Data From January 2025"
+author: "Ryan Flynn, Ethan Hooley, Quinlin Haglund"
 date: last-modified
-description: "Replace with a brief description for link previews."
+description: "A Basic Linear Regression Analysis of Airline Flight Delay Data from January 2025"
 ---
 
-**Narrative word count:** Replace with a number from 750 to 1,000. 600
+**Narrative word count:** 778
 
-::: {.callout-tip}
-This template suggests one way to tell the story. You may rename, combine, or reorder headings and add, remove, or move code chunks. Use plots, tables, selected model output, and prose in whatever combination best communicates your evidence. Keep every required part easy to find, use no more than four primary figures or tables, and delete this note and all bold prompts before submitting.
-:::
 
 ## The question
 
 **In one or two short paragraphs, introduce the setting, audience, focused research question, data source, observational unit, response, important predictors, and one important data limitation. Lead with what makes the question worth answering.**
 
+> Several times over the last fews years, one of our group members (Quinlin) has missed a number of connecting flights. Somehow, Ethan and Ryan have never missed a connection. However, we wanted to look at flight tracking data to see what factors are associated with different length delays. This way, Quinlin can make smarter decisions about scheduling and potentially rescheduling flights in order to accomodate the potential for flight delays on arrival.
+
+> Our data came from USDOT, where each observational unit is a single flight. We excluded diverted and canceled flights because they don't contribute to our analysis of delays. The important predictors include airline, day of the week, and the delay upon leaving, among others. One massive data limitation is that this is only data from January 2025. However, even though this data is only from one month, there are still 500,000+ observational units. 
+
+
 ## What the baseline shows
 
 **Describe and justify a simple course-based baseline regression model. Interpret the result that best establishes the rest of the story, including its direction, magnitude, scale, and uncertainty. Explain one limitation or unresolved pattern that motivates deeper analysis.**
 
-```{r}
-library(tidyverse)
+> Our baseline model is a standard multiple linear regression with two categorical factors, the first being day of the week and the second being the airline. We also have 4 continuous predictors: departure delay, taxi in time, taxi out time, and the distance of the flight.
 
-jan_flights <- read_csv("/Users/ryanflynn/Downloads/STAT330_Portfolio_Project_Starter/jan_flights_subset.csv") |>
+>Essentially every one of these predictors represents a significant departure from the baseline. Monday and Alaska Airlines represent the baseline factor levels for day of week and Airline. If you flew Alaska on a Monday, that's associated with an average delay of -14 minutes, setting distance, Taxi times, and the departure delay to 0. Each of these airlines have relatively strong effects, but the strongest predictor in our dataset is the departure delay. Every additional minute of departure delay is associated with a .974 minute increase in the arrival delay time holding everything else equal.
+```{r}
+# Load packages and data, document preparation, and fit the baseline.
+library(tidyverse)
+library(glmnet)
+library(bestglm)
+library(knitr)
+library(ranger)
+
+jan_flights1 <- read_csv("/Users/ryanflynn/Downloads/STAT330_Portfolio_Project_Starter/portfolio/janfirsthalf.csv")
+jan_flights2 <- read_csv("/Users/ryanflynn/Downloads/STAT330_Portfolio_Project_Starter/portfolio/jansecondhalf.csv")
+jan_flights <- bind_rows(jan_flights1, jan_flights2)
+
+
+jan_flights <- jan_flights |>
   mutate(
     DAY_OF_WEEK = factor(
       DAY_OF_WEEK,
       levels = 1:7,
       labels = c("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     ),
-    Airline = case_match(
+    Airline = factor(recode_values(
       OP_UNIQUE_CARRIER,
       "AA" ~ "American",
       "AS" ~ "Alaska",
@@ -44,32 +59,67 @@ jan_flights <- read_csv("/Users/ryanflynn/Downloads/STAT330_Portfolio_Project_St
       "OO" ~ "SkyWest",
       "UA" ~ "United",
       "WN" ~ "Southwest",
-      "YX" ~ "Republic",
-      .default = OP_UNIQUE_CARRIER
-    )
+      "YX" ~ "Republic"
+    ))
   )
 
-head(jan_flights)
+delay_summary <- jan_flights |>
+  filter(!is.na(ARR_DELAY_NEW)) |>
+  summarize(
+    pct_on_time  = mean(ARR_DELAY_NEW == 0) * 100,
+    median_late  = median(ARR_DELAY_NEW[ARR_DELAY_NEW > 0]),
+    pct_over_300 = mean(ARR_DELAY_NEW > 300) * 100
+  )
+
+  
+jan_flights_frame <- data.frame(jan_flights)
+jan_flights_frame$OP_UNIQUE_CARRIER <- as.factor(jan_flights$OP_UNIQUE_CARRIER)
+jan_flights_frame$DAY_OF_WEEK <- as.factor(jan_flights$DAY_OF_WEEK)
+jan_flights_model <- lm(formula = ARR_DELAY_NEW ~ DAY_OF_WEEK + DISTANCE + TAXI_IN + TAXI_OUT + DEP_DELAY_NEW + Airline, data = jan_flights_frame)
+summary(jan_flights_model)
+
 ```
 
 ```{r}
 # Show a primary figure or table only if it helps answer the question.
+jan_flights |>
+  summarize(
+    delay = mean(ARR_DELAY_NEW, na.rm = TRUE),
+    flights = sum(FLIGHTS),
+    .by = c(DAY_OF_WEEK, Airline)
+  ) |>
+  ggplot(mapping = aes(x = DAY_OF_WEEK, y = delay, group = 1, color = Airline)) +
+  geom_point(aes(size = flights)) + 
+  guides(color = "none") + 
+  geom_smooth(se = FALSE) + 
+  labs(title = "Average Flight Arrival Delay in January 2026 by Day of Week and Airline",
+  x = "Day of Week",
+  y = "Average Arrival Delay (minutes)", 
+  size = "Number of Flights") + 
+    
+  facet_wrap(~ Airline)
+
+
 ```
 
 ## Going beyond the baseline
 
 **Use two STAT 330 method families. Give each part a descriptive heading that states the question or finding, not an assignment label. Explain why you chose each method, how you checked it, and what it adds to the answer.**
 
+### How Much Information Actually Matters?
+
+> We have a lot of data, and lots of predictors. As such, we want to make our model simpler by using a penalized regression (Best subsets (BIC, AIC), Ridge, and LASSO). We are then going to cross-validate these 4 models and the baseline model to see which has the best predictive accuracy. Then, we want to compare those models to a random forest model as a part of our AI extension to see if a linear regression is even the best way to model it. 
+
+**Model Generation: Best Subsets, LASSO, and Ridge**
+
 ```{r}
-# make Bestsubsets BIC, AIC, also a Ridge and a LASSO
-library(tidyverse)
-library(bestglm)t
-library(glmnet)  
+# Analysis code for this part.
+
+# make Bestsubsets BIC, AIC, also a Ridge and a LASSO 
 
 # ---- Prep: predictors + response only, response LAST ----
 model_data <- jan_flights |>
-  mutate(CRS_DEP_TIME = as.numeric(CRS_DEP_TIME)) |>
-  select(DEP_DELAY, TAXI_OUT, TAXI_IN, CRS_DEP_TIME, DISTANCE, ARR_DELAY) |>
+  select(DEP_DELAY_NEW, Airline, DAY_OF_WEEK, TAXI_OUT, TAXI_IN,  DISTANCE, ARR_DELAY_NEW) |>
   drop_na() |>
   as.data.frame()
 
@@ -87,8 +137,8 @@ AIC_fit$BestModel
 formula(AIC_fit$BestModel)
 summary(AIC_fit$BestModel)
 
-x <- model.matrix(ARR_DELAY ~ ., data = model_data)[, -1]   # drops the intercept column
-y <- model_data$ARR_DELAY
+x <- model.matrix(ARR_DELAY_NEW ~ ., data = model_data)[, -1]   # drops the intercept column
+y <- model_data$ARR_DELAY_NEW
 
 # ---- RIDGE (alpha = 0) ----
 set.seed(123)
@@ -132,43 +182,90 @@ cv_results <- tibble(
 ) |>
   mutate(CV_RMSE = sqrt(CV_MSE))
 
-cv_results
+
 
 ```
 
-### Replace with a question or finding
+### Which Model Predicts the best?
 
-**Present one method and its most useful evidence.**
-
-```{r}
-# Analysis code for this part.
-```
-
-### Replace with another question or finding
-
-**Present a method from a different family and its most useful evidence. Combine this with the preceding subsection if that creates a clearer story.**
+**Cross-validation for comparisons**
 
 ```{r}
 # Analysis code for this part.
+set.seed(123)
+fold_id <- sample(rep(1:5, length.out = nrow(model_data)))
+
+fold_predictions <- lapply(1:5, function(fold) {
+  train <- model_data[fold_id != fold, , drop = FALSE]
+  test <- model_data[fold_id == fold, , drop = FALSE]
+
+  
+  base_fit <- jan_flights_model
+
+  # BIC and AIC: select the best subset using this fold's training data
+  bic_fit <- bestglm(train, IC = "BIC", method = "exhaustive")$BestModel
+  aic_fit <- bestglm(train, IC = "AIC", method = "exhaustive")$BestModel
+
+  # Ridge and LASSO: tune lambda using shared folds within the training data
+  x_train <- model.matrix(ARR_DELAY_NEW ~ ., data = train)[, -1, drop = FALSE]
+  x_test <- model.matrix(ARR_DELAY_NEW ~ ., data = test)[, -1, drop = FALSE]
+  inner_fold <- sample(rep(1:5, length.out = nrow(train)))
+
+  ridge_fit <- cv.glmnet(x_train, train$ARR_DELAY_NEW, alpha = 0, foldid = inner_fold)
+  lasso_fit <- cv.glmnet(x_train, train$ARR_DELAY_NEW, alpha = 1, foldid = inner_fold)
+
+# Random forest: fit on the training flights only
+forest_fit <- ranger(
+  ARR_DELAY_NEW ~ .,
+  data = train,
+  num.trees = 200,
+  seed = 123 + fold
+)
+forest_pred <- predict(forest_fit, data = test)$predictions
+
+  tibble(
+    actual = test$ARR_DELAY_NEW,
+    Base = predict(base_fit, newdata = test),
+    `BIC best` = predict(bic_fit, newdata = test),
+    `AIC best` = predict(aic_fit, newdata = test),
+    Ridge = drop(predict(ridge_fit, newx = x_test, s = "lambda.min")),
+    LASSO = drop(predict(lasso_fit, newx = x_test, s = "lambda.min")),
+    `Random forest` = forest_pred
+  )
+})
+
+cv_results <- bind_rows(fold_predictions) |>
+  pivot_longer(-actual, names_to = "model", values_to = "predicted") |>
+  group_by(model) |>
+  summarize(
+    CV_RMSE = sqrt(mean((actual - predicted)^2)),
+    .groups = "drop"
+  ) |>
+  arrange(CV_RMSE)
+
+kable(cv_results)
+
+
+
 ```
 
 ## A new direction with AI
+As seen above, our AI extension was using a Random Forest model in our cross validation to see whether or not it would be a better model than our multiple linear regression model. Using repeated cross validation, we compared the various models (BIC, AIC, LASSO, Ridge, and the baseline) to a Random Forest.
 
-**Explain the need revealed by your preliminary course-based work, the extension you implemented with AI support, and what it contributes to the same research question. Show its substantive result on this page and summarize your independent checks. If the extension is an untaught comparator, evaluate it against the core course-based model. Link to the AI-use record instead of placing a transcript here.**
-
-```{r}
-# Implement the verified extension or show its most useful result.
-```
-
-Details are in the [AI-use record](ai-use.qmd).
+Details are in the [AI-use record](ai-use.qmd), however, due to time constraints, some AI suggestions were not implemented.
+## Cross Validation Results
+AIC and BIC both had a CV RMSE of about 8.14 minutes. They also kept all six predictors in the full-data fit, so neither method gave us a simpler model. LASSO was also really close at 8.15 minutes, even though it set some of the airline and weekday coefficients to zero. Ridge had a higher RMSE of 9.68 minutes.
+The random forest had a CV RMSE of 8.29 minutes, about 0.15 minutes higher than the AIC and BIC linear models on the same folds. Although the difference is small, the forest did not improve prediction accuracy in this comparison. As a result we chose to use our baseline model as our final model because it has the smallest CV RMSE which is most important for us because we want to predict arrival delay as accurately as possible.
 
 ## What this means
+In short, the delay of your flight when you’re departing is associated with the strongest effect on the arrival delay. For each minute of delay upon departure, that’s associated with an additional .97 minutes of delay upon arrival (or 58 seconds). Additionally, different days of the week are associated with different effects on arrival delays, as are different airlines, although none of these effects are nearly as large as the departure delay effect. Additionally, the effects for Friday and Saturday are both non-significant relative to Monday (the baseline level). Every airline in our analysis had a significant effect relative to the baseline (Alaska). 
 
-**Answer the research question directly. Distinguish statistical evidence from practical importance, state the most consequential limitations, and suggest one sensible next step. Avoid causal claims unless the study design supports them.**
+Practically speaking, this is, unfortunately, not a very useful analysis. Some of this information isn’t known until landing (taxi in times), or until you’re in the air (departure delay and taxi out time). Additionally, the size of our data is a large limitation, along with  However, a very good next step would be to redo this analysis to determine the probability of a delay BEFORE you get to the airport. You could use variables such as day of the week, airline, departure time, and airport hub status (binary response) in order to determine the probability of your flight being delayed.
+
 
 ## Data and code
 
-- **Data:** Replace with a working source link or citation and any brief acquisition note needed to reproduce the project.
-- **Repository:** Replace with your repository URL.
+- **Data: USDOT: https://www.transtats.bts.gov/Fields.asp?P74_e19=-LM&P74_P1y=&n22yB_4n6r=&5146_p1y7z0=&frn4pu_Y11x72=&sv0q=&5146_14qr4=** 
+- **Repository: https://github.com/rflynn-viper/portfolio** .
 - [AI-use record](ai-use.qmd)
-- **Other sources:** Cite package documentation, articles, code, and other sources that materially informed the work.
+- **Other sources: None**
