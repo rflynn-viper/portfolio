@@ -123,19 +123,15 @@ model_data <- jan_flights |>
   drop_na() |>
   as.data.frame()
 
-nrow(model_data) 
+
 
 # ---- BIC best subset ----
 BIC_fit <- bestglm(model_data, IC = "BIC", method = "exhaustive", TopModels = 1)
-BIC_fit$BestModel
-formula(BIC_fit$BestModel)
-summary(BIC_fit$BestModel)
+
 
 # ---- AIC best subset ----
 AIC_fit <- bestglm(model_data, IC = "AIC", method = "exhaustive", TopModels = 1)
-AIC_fit$BestModel
-formula(AIC_fit$BestModel)
-summary(AIC_fit$BestModel)
+
 
 x <- model.matrix(ARR_DELAY_NEW ~ ., data = model_data)[, -1]   # drops the intercept column
 y <- model_data$ARR_DELAY_NEW
@@ -144,12 +140,7 @@ y <- model_data$ARR_DELAY_NEW
 set.seed(123)
 cv_ridge <- cv.glmnet(x, y, alpha = 0)
 
-plot(cv_ridge)
-cv_ridge$lambda.min
-cv_ridge$lambda.1se
 
-coef(cv_ridge, s = "lambda.min")
-coef(cv_ridge, s = "lambda.1se")
 
 # Coefficient path
 plot(cv_ridge$glmnet.fit, xvar = "lambda", label = TRUE)
@@ -158,18 +149,15 @@ plot(cv_ridge$glmnet.fit, xvar = "lambda", label = TRUE)
 set.seed(123)
 cv_lasso <- cv.glmnet(x, y, alpha = 1)
 
-plot(cv_lasso)
-cv_lasso$lambda.min
-cv_lasso$lambda.1se
 
-coef(cv_lasso, s = "lambda.min")
-coef(cv_lasso, s = "lambda.1se")
+
+
 
 # Coefficient path
 plot(cv_lasso$glmnet.fit, xvar = "lambda", label = TRUE)
 
 # ---- Compare cross-validated error ----
-# cvm is the mean CV error (MSE) at each lambda
+
 cv_results <- tibble(
   model = c("Ridge (lambda.min)", "Ridge (lambda.1se)",
             "LASSO (lambda.min)", "LASSO (lambda.1se)"),
@@ -185,6 +173,8 @@ cv_results <- tibble(
 
 
 ```
+
+
 
 ### Which Model Predicts the best?
 
@@ -253,7 +243,9 @@ kable(cv_results)
 As seen above, our AI extension was using a Random Forest model in our cross validation to see whether or not it would be a better model than our multiple linear regression model. Using repeated cross validation, we compared the various models (BIC, AIC, LASSO, Ridge, and the baseline) to a Random Forest.
 
 Details are in the [AI-use record](ai-use.qmd), however, due to time constraints, some AI suggestions were not implemented.
+
 ## Cross Validation Results
+
 AIC and BIC both had a CV RMSE of about 8.14 minutes. They also kept all six predictors in the full-data fit, so neither method gave us a simpler model. LASSO was also really close at 8.15 minutes, even though it set some of the airline and weekday coefficients to zero. Ridge had a higher RMSE of 9.68 minutes.
 The random forest had a CV RMSE of 8.29 minutes, about 0.15 minutes higher than the AIC and BIC linear models on the same folds. Although the difference is small, the forest did not improve prediction accuracy in this comparison. As a result we chose to use our baseline model as our final model because it has the smallest CV RMSE which is most important for us because we want to predict arrival delay as accurately as possible.
 
